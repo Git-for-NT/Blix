@@ -306,7 +306,27 @@ void GdiRenderer::paintBoard(const GameSnapshot& s) {
                 drawTile(col, row, tileColor(*s.board[row][col]),
                                    tileBorder(*s.board[row][col]));
 
-    // Active piece
+    // Ghost piece — dim outline at the landing position
+    if (s.ghostPiece.has_value()) {
+        COLORREF base = tileColor(s.ghostPiece->type);
+        // Blend tile colour toward the board background (≈25% opacity)
+        COLORREF ghost = RGB(
+            (GetRValue(base) * 55 + GetRValue(COL_BOARD_BG) * 200) / 255,
+            (GetGValue(base) * 55 + GetGValue(COL_BOARD_BG) * 200) / 255,
+            (GetBValue(base) * 55 + GetBValue(COL_BOARD_BG) * 200) / 255);
+        for (const auto& blk : s.ghostPiece->blocks) {
+            if (blk.y >= 0) {
+                // Draw a hollow outline tile (no fill, just border rect)
+                int x = layout.boardOX + blk.x * layout.tile + layout.border;
+                int y = layout.boardOY + blk.y * layout.tile + layout.border;
+                int sz = layout.tile - layout.border * 2;
+                fillRect(x, y, sz, sz, ghost);
+                drawRect(x, y, sz, sz, tileBorder(s.ghostPiece->type), 1);
+            }
+        }
+    }
+
+    // Active piece (drawn on top of ghost)
     if (s.activePiece.has_value()) {
         COLORREF fill  = tileColor (s.activePiece->type);
         COLORREF bevel = tileBorder(s.activePiece->type);

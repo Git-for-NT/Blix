@@ -165,13 +165,22 @@ void ConsoleRenderer::renderGameOver(const GameSnapshot& s) {
 void ConsoleRenderer::renderBoard(const GameSnapshot& s) {
     setCursorPosition(0, 0);
 
-    // Build a set of active-piece positions for O(1) lookup per cell
+    // Build lookup tables for active piece and ghost piece positions
     bool pieceAt[Constants::BOARD_HEIGHT][Constants::BOARD_WIDTH] = {};
+    bool ghostAt[Constants::BOARD_HEIGHT][Constants::BOARD_WIDTH] = {};
+
     if (s.activePiece.has_value()) {
         for (const auto& blk : s.activePiece->blocks) {
             if (blk.y >= 0 && blk.y < Constants::BOARD_HEIGHT &&
                 blk.x >= 0 && blk.x < Constants::BOARD_WIDTH)
                 pieceAt[blk.y][blk.x] = true;
+        }
+    }
+    if (s.ghostPiece.has_value()) {
+        for (const auto& blk : s.ghostPiece->blocks) {
+            if (blk.y >= 0 && blk.y < Constants::BOARD_HEIGHT &&
+                blk.x >= 0 && blk.x < Constants::BOARD_WIDTH)
+                ghostAt[blk.y][blk.x] = true;
         }
     }
 
@@ -186,13 +195,16 @@ void ConsoleRenderer::renderBoard(const GameSnapshot& s) {
 
         for (int col = 0; col < Constants::BOARD_WIDTH; ++col) {
             if (pieceAt[row][col]) {
-                // Active piece cell
+                // Active piece — solid letter
                 char c = charForType(s.activePiece->type);
                 std::cout << c << ' ';
             } else if (s.board[row][col].has_value()) {
                 // Fixed cell
                 char c = charForType(*s.board[row][col]);
                 std::cout << c << ' ';
+            } else if (ghostAt[row][col]) {
+                // Ghost piece — middle dot to distinguish from empty space
+                std::cout << "\xc2\xb7 ";  // UTF-8 middle dot (U+00B7)
             } else {
                 std::cout << "  ";
             }

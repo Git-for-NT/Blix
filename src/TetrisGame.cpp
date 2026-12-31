@@ -59,15 +59,35 @@ GameSnapshot TetrisGame::buildSnapshot() const {
         for (int col = 0; col < Constants::BOARD_WIDTH; ++col)
             snap.board[row][col] = board.getCell(col, row);
 
-    // Active piece (only during Playing / Paused)
+    // Active piece + ghost piece (only during Playing / Paused)
     if (state == GameState::Playing || state == GameState::Paused) {
         if (pieceManager.hasCurrentPiece()) {
             const Tetromino& piece = pieceManager.getCurrentPiece();
+
+            // Active piece
             GameSnapshot::ActivePiece ap;
-            ap.type   = piece.type;
+            ap.type = piece.type;
             auto blks = piece.getBlockPositions();
             for (int i = 0; i < 4; ++i) ap.blocks[i] = blks[i];
             snap.activePiece = ap;
+
+            // Ghost piece — simulate hard drop without moving the real piece
+            Tetromino ghost = piece;
+            while (true) {
+                Tetromino dropped = ghost;
+                dropped.position.y++;
+                if (!board.isValidPosition(dropped)) break;
+                ghost = dropped;
+            }
+
+            // Only add a ghost if it landed in a different row from the piece
+            if (ghost.position.y != piece.position.y) {
+                GameSnapshot::GhostPiece gp;
+                gp.type = piece.type;
+                auto gblks = ghost.getBlockPositions();
+                for (int i = 0; i < 4; ++i) gp.blocks[i] = gblks[i];
+                snap.ghostPiece = gp;
+            }
         }
     }
 

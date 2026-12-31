@@ -51,11 +51,22 @@ struct GameSnapshot {
     std::optional<ActivePiece> activePiece;
 
     // ------------------------------------------------------------------ //
+    //  Ghost piece  — where the active piece would land if hard-dropped.
+    //  nullopt when there is no active piece (menu, game over).
+    //  The type matches activePiece->type so renderers can tint it.
+    // ------------------------------------------------------------------ //
+    struct GhostPiece {
+        TetrominoType            type;
+        std::array<Position, 4>  blocks;  // absolute board coordinates
+    };
+    std::optional<GhostPiece> ghostPiece;
+
+    // ------------------------------------------------------------------ //
     //  HUD
     // ------------------------------------------------------------------ //
-    int           score       = 0;
-    int           level       = 1;
-    int           linesCleared= 0;
-    int           highScore   = 0;
-    TetrominoType nextPiece   = TetrominoType::I;
+    int           score        = 0;
+    int           level        = 1;
+    int           linesCleared = 0;
+    int           highScore    = 0;
+    TetrominoType nextPiece    = TetrominoType::I;
 };
