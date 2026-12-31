@@ -110,6 +110,7 @@
     <ClInclude Include="src\TetrominoManager.h" />
     <ClInclude Include="src\IInputHandler.h" />
     <ClInclude Include="src\IRenderer.h" />
+    <ClInclude Include="src\GameSnapshot.h" />
     <ClInclude Include="src\IConfigManager.h" />
     <ClInclude Include="src\ConsoleRenderer.h" />
     <ClInclude Include="src\TetrisGame.h" />

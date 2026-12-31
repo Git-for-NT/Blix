@@ -1,40 +1,28 @@
 #pragma once
-#include "GameBoard.h"
-#include "Tetromino.h"
-#include "ScoreSystem.h"
+#include "GameSnapshot.h"
 
-// Abstract interface for rendering.
-// Implement this to support different rendering backends (console, GDI, test stubs).
+// ---------------------------------------------------------------------------
+// IRenderer
+//
+// Abstract interface for all rendering backends (console, GDI, test stubs).
+//
+// Design contract:
+//   - render(snapshot)  — draw one complete frame from the snapshot.
+//                         The renderer owns all internal clear / compose logic.
+//   - present()         — flush / blit the finished frame to the display.
+//
+// The renderer never reaches into game-logic objects (GameBoard, Tetromino,
+// ScoreSystem).  All data it needs arrives via the GameSnapshot value type.
+// ---------------------------------------------------------------------------
 class IRenderer {
 public:
     virtual ~IRenderer() = default;
 
-    // Render the fixed blocks on the board
-    virtual void renderBoard(const GameBoard& board) = 0;
+    // Draw a complete frame described by snapshot.
+    // Called once per game-loop iteration before present().
+    virtual void render(const GameSnapshot& snapshot) = 0;
 
-    // Render the currently active (falling) tetromino
-    virtual void renderTetromino(const Tetromino& tetromino) = 0;
-
-    // Render the score/level/lines-cleared HUD
-    virtual void renderScore(const ScoreSystem& score) = 0;
-
-    // Render the next-piece preview
-    virtual void renderNextPiece(TetrominoType type) = 0;
-
-    // Overlays
-    virtual void renderPauseOverlay() = 0;
-    virtual void renderGameOverOverlay(int finalScore, int highScore) = 0;
-
-    // Main menu screen
-    virtual void renderMenu() = 0;
-
-    // Update the high score value shown on the menu and game-over screens.
-    // Call this whenever the high score changes (on construction and after game over).
-    virtual void setHighScore(int highScore) = 0;
-
-    // Clear the screen / back-buffer before drawing a new frame
-    virtual void clear() = 0;
-
-    // Flush / swap buffers — call once per frame after all render* calls
+    // Flush the finished frame to the display (swap buffers, blit, etc.).
+    // Called once per game-loop iteration after render().
     virtual void present() = 0;
 };

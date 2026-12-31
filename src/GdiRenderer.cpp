@@ -1,60 +1,80 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "GdiRenderer.h"
 #include "Constants.h"
 #include <string>
-#include <sstream>
-#include <array>
+#include <algorithm>
 
 // ---------------------------------------------------------------------------
-// Color palette  — one vivid fill + a darker border per piece type
+// UI colour palette
 // ---------------------------------------------------------------------------
+static constexpr COLORREF COL_BG       = RGB( 18,  18,  24);
+static constexpr COLORREF COL_BOARD_BG = RGB( 28,  28,  36);
+static constexpr COLORREF COL_GRID     = RGB( 45,  45,  58);
+static constexpr COLORREF COL_BORDER   = RGB( 90,  90, 120);
+static constexpr COLORREF COL_TEXT     = RGB(220, 220, 230);
+static constexpr COLORREF COL_TEXT_DIM = RGB(130, 130, 150);
+static constexpr COLORREF COL_OVERLAY  = RGB( 10,  10,  18);
+static constexpr COLORREF COL_GOLD     = RGB(255, 210,  40);
 
-COLORREF GdiRenderer::tileColor(TetrominoType type) {
-    switch (type) {
-        case TetrominoType::I: return RGB(0,   220, 220);  // cyan
-        case TetrominoType::O: return RGB(240, 220,   0);  // yellow
-        case TetrominoType::T: return RGB(180,   0, 220);  // purple
-        case TetrominoType::S: return RGB(0,   200,  60);  // green
-        case TetrominoType::Z: return RGB(220,  30,  30);  // red
-        case TetrominoType::J: return RGB(30,   80, 220);  // blue
-        case TetrominoType::L: return RGB(240, 130,   0);  // orange
+// ---------------------------------------------------------------------------
+// Tile colour table
+// ---------------------------------------------------------------------------
+COLORREF GdiRenderer::tileColor(TetrominoType t) {
+    switch (t) {
+        case TetrominoType::I: return RGB(  0, 220, 220);
+        case TetrominoType::O: return RGB(240, 220,   0);
+        case TetrominoType::T: return RGB(180,   0, 220);
+        case TetrominoType::S: return RGB(  0, 200,  60);
+        case TetrominoType::Z: return RGB(220,  30,  30);
+        case TetrominoType::J: return RGB( 30,  80, 220);
+        case TetrominoType::L: return RGB(240, 130,   0);
         default:               return RGB(160, 160, 160);
     }
 }
-
-COLORREF GdiRenderer::tileBorder(TetrominoType type) {
-    switch (type) {
-        case TetrominoType::I: return RGB(0,   140, 140);
+COLORREF GdiRenderer::tileBorder(TetrominoType t) {
+    switch (t) {
+        case TetrominoType::I: return RGB(  0, 140, 140);
         case TetrominoType::O: return RGB(180, 160,   0);
         case TetrominoType::T: return RGB(110,   0, 150);
-        case TetrominoType::S: return RGB(0,   130,  40);
+        case TetrominoType::S: return RGB(  0, 130,  40);
         case TetrominoType::Z: return RGB(150,  10,  10);
-        case TetrominoType::J: return RGB(20,   50, 160);
+        case TetrominoType::J: return RGB( 20,  50, 160);
         case TetrominoType::L: return RGB(180,  90,   0);
-        default:               return RGB(80,   80,  80);
+        default:               return RGB( 80,  80,  80);
     }
 }
 
 // ---------------------------------------------------------------------------
-// Background / UI colours
+// Layout factory  — every pixel dimension derives from tileSize
 // ---------------------------------------------------------------------------
-static constexpr COLORREF COL_BG        = RGB(18,  18,  24);   // near-black background
-static constexpr COLORREF COL_BOARD_BG  = RGB(28,  28,  36);   // slightly lighter board
-static constexpr COLORREF COL_GRID      = RGB(45,  45,  58);   // faint grid lines
-static constexpr COLORREF COL_BORDER    = RGB(90,  90, 120);   // board outline
-static constexpr COLORREF COL_TEXT      = RGB(220, 220, 230);  // primary text
-static constexpr COLORREF COL_TEXT_DIM  = RGB(130, 130, 150);  // secondary text
-static constexpr COLORREF COL_OVERLAY   = RGB(10,  10,  18);   // overlay fill
-static constexpr COLORREF COL_GOLD      = RGB(255, 210,  40);  // new record highlight
+GdiRenderer::Layout GdiRenderer::makeLayout(int tile) {
+    Layout L;
+    L.tile      = tile;
+    L.border    = std::max(1, tile / 14);        // ~2px at tile=28, ~3px at tile=36
+    L.boardOX   = tile;                          // left margin = 1 tile
+    L.boardOY   = tile * 2;                      // top margin  = 2 tiles
+    L.panelW    = tile * 6;                      // panel width = 6 tiles (~168-216px)
+    L.previewSz = tile - 4;                      // slightly smaller than a tile
+    L.panelOX   = L.boardOX
+                  + Constants::BOARD_WIDTH * tile
+                  + tile;                        // 1-tile gap between board and panel
+    L.clientW   = L.panelOX + L.panelW + tile;  // right margin = 1 tile
+    L.clientH   = L.boardOY
+                  + Constants::BOARD_HEIGHT * tile
+                  + tile * 2;                   // bottom margin = 2 tiles
+    L.fontLarge = std::max(14, tile * 22 / 28); // scale fonts proportionally
+    L.fontSmall = std::max(11, tile * 16 / 28);
+    return L;
+}
 
 // ---------------------------------------------------------------------------
 // Construction / Destruction
 // ---------------------------------------------------------------------------
-
-GdiRenderer::GdiRenderer() {
-    // Window dimensions: board area + side panel + margins
-    clientW = BOARD_OX + Constants::BOARD_WIDTH  * TILE + 20 + PANEL_W + 20;
-    clientH = BOARD_OY + Constants::BOARD_HEIGHT * TILE + 40;
-
+GdiRenderer::GdiRenderer(int tileSize)
+    : layout(makeLayout(tileSize))
+{
     if (!createWindow()) {
         MessageBoxW(nullptr, L"Failed to create GDI window.", L"Blix", MB_ICONERROR);
     }
@@ -64,17 +84,13 @@ GdiRenderer::~GdiRenderer() {
     if (hFontLarge) { DeleteObject(hFontLarge); hFontLarge = nullptr; }
     if (hFontSmall) { DeleteObject(hFontSmall); hFontSmall = nullptr; }
     destroyBackBuffer();
-    if (hwnd) {
-        DestroyWindow(hwnd);
-        hwnd = nullptr;
-    }
+    if (hwnd) { DestroyWindow(hwnd); hwnd = nullptr; }
     UnregisterClassW(WNDCLASS_NAME, GetModuleHandleW(nullptr));
 }
 
 // ---------------------------------------------------------------------------
 // Window creation
 // ---------------------------------------------------------------------------
-
 bool GdiRenderer::createWindow() {
     HINSTANCE hInst = GetModuleHandleW(nullptr);
 
@@ -86,53 +102,48 @@ bool GdiRenderer::createWindow() {
     wc.hCursor       = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     wc.lpszClassName = WNDCLASS_NAME;
-    RegisterClassExW(&wc);   // ignore failure — may already be registered
+    RegisterClassExW(&wc);
 
-    // Calculate the full window rect from the desired client rect
-    RECT r = { 0, 0, clientW, clientH };
+    RECT r = { 0, 0, layout.clientW, layout.clientH };
     AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
     int winW = r.right  - r.left;
     int winH = r.bottom - r.top;
 
-    // Centre on the primary monitor
     int screenW = GetSystemMetrics(SM_CXSCREEN);
     int screenH = GetSystemMetrics(SM_CYSCREEN);
     int posX    = (screenW - winW) / 2;
     int posY    = (screenH - winH) / 2;
 
-    hwnd = CreateWindowExW(
-        0,
-        WNDCLASS_NAME,
-        L"Blix",
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        posX, posY, winW, winH,
-        nullptr, nullptr, hInst, this   // pass 'this' for WndProc dispatch
-    );
-
+    hwnd = CreateWindowExW(0, WNDCLASS_NAME, L"Blix",
+                           WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                           posX, posY, winW, winH,
+                           nullptr, nullptr, hInst, this);
     if (!hwnd) return false;
 
-    // Create fonts
-    hFontLarge = CreateFontW(22, 0, 0, 0, FW_BOLD,   FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                             DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    hFontSmall = CreateFontW(16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                             DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-
+    recreateFonts();
     createBackBuffer();
-
     ShowWindow(hwnd, SW_SHOWNORMAL);
     UpdateWindow(hwnd);
     return true;
+}
+
+void GdiRenderer::recreateFonts() {
+    if (hFontLarge) { DeleteObject(hFontLarge); hFontLarge = nullptr; }
+    if (hFontSmall) { DeleteObject(hFontSmall); hFontSmall = nullptr; }
+
+    hFontLarge = CreateFontW(layout.fontLarge, 0, 0, 0, FW_BOLD,   FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    hFontSmall = CreateFontW(layout.fontSmall, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
 }
 
 void GdiRenderer::createBackBuffer() {
     if (!hwnd) return;
     HDC hdc = GetDC(hwnd);
     hdcMem  = CreateCompatibleDC(hdc);
-    hbmMem  = CreateCompatibleBitmap(hdc, clientW, clientH);
+    hbmMem  = CreateCompatibleBitmap(hdc, layout.clientW, layout.clientH);
     hbmOld  = static_cast<HBITMAP>(SelectObject(hdcMem, hbmMem));
     ReleaseDC(hwnd, hdc);
 }
@@ -142,125 +153,68 @@ void GdiRenderer::destroyBackBuffer() {
         SelectObject(hdcMem, hbmOld);
         DeleteObject(hbmMem);
         DeleteDC(hdcMem);
-        hdcMem = nullptr;
-        hbmMem = nullptr;
-        hbmOld = nullptr;
+        hdcMem = nullptr; hbmMem = nullptr; hbmOld = nullptr;
     }
 }
 
 // ---------------------------------------------------------------------------
 // Window procedure
 // ---------------------------------------------------------------------------
-
 LRESULT CALLBACK GdiRenderer::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    // On WM_CREATE, stash the GdiRenderer* passed via CreateWindowEx lpParam
     if (msg == WM_CREATE) {
         auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA,
                           reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
         return 0;
     }
-
-    auto* self = reinterpret_cast<GdiRenderer*>(
-        GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-
+    auto* self = reinterpret_cast<GdiRenderer*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     switch (msg) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
-            if (self && self->hdcMem) {
-                // Blit back-buffer to screen
-                BitBlt(hdc, 0, 0, self->clientW, self->clientH,
+            if (self && self->hdcMem)
+                BitBlt(hdc, 0, 0, self->layout.clientW, self->layout.clientH,
                        self->hdcMem, 0, 0, SRCCOPY);
-            }
             EndPaint(hwnd, &ps);
             return 0;
         }
-        case WM_ERASEBKGND:
-            return 1;   // prevent flicker — back-buffer covers everything
-
-        case WM_CLOSE:
-            ExitProcess(0);
-            return 0;
-
-        case WM_DESTROY:
-            PostQuitMessage(0);
-            return 0;
+        case WM_ERASEBKGND: return 1;
+        case WM_CLOSE:   ExitProcess(0); return 0;
+        case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 // ---------------------------------------------------------------------------
-// IRenderer interface — caching layer
+// IRenderer — render + present
 // ---------------------------------------------------------------------------
+void GdiRenderer::render(const GameSnapshot& snap) {
+    if (!hdcMem) return;
 
-void GdiRenderer::clear() {
-    overlayPause    = false;
-    overlayGameOver = false;
-    showMenu        = false;
-    cachedBoard     = nullptr;
-    cachedPiece     = nullptr;
-}
+    // Background
+    fillRect(0, 0, layout.clientW, layout.clientH, COL_BG);
 
-void GdiRenderer::renderBoard(const GameBoard& board) {
-    cachedBoard = &board;
-}
-
-void GdiRenderer::renderTetromino(const Tetromino& tetromino) {
-    cachedPiece = &tetromino;
-}
-
-void GdiRenderer::renderScore(const ScoreSystem& score) {
-    cachedScore = score.getScore();
-    cachedLevel = score.getLevel();
-    cachedLines = score.getLinesCleared();
-}
-
-void GdiRenderer::renderNextPiece(TetrominoType type) {
-    cachedNext = type;
-    // renderNextPiece is always the last render* call per playing frame —
-    // compose the full frame here so present() just blits.
-    if (cachedBoard && hdcMem) {
-        paintFrame();
-        cachedPiece = nullptr;   // consumed
+    switch (snap.screen) {
+        case RenderScreen::Menu:     paintMenu    (snap); break;
+        case RenderScreen::Playing:  paintPlaying (snap); break;
+        case RenderScreen::Paused:   paintPaused  (snap); break;
+        case RenderScreen::GameOver: paintGameOver(snap); break;
     }
-}
 
-void GdiRenderer::renderPauseOverlay() {
-    overlayPause = true;
-    if (hdcMem) paintFrame();
-}
-
-void GdiRenderer::renderGameOverOverlay(int finalScore, int highScore) {
-    overlayGameOver = true;
-    overlayScore    = finalScore;
-    overlayHigh     = highScore;
-    if (hdcMem) paintFrame();
-}
-
-void GdiRenderer::renderMenu() {
-    showMenu = true;
-    if (hdcMem) paintFrame();
+    lastScreen = snap.screen;
 }
 
 void GdiRenderer::present() {
     if (!hwnd || !hdcMem) return;
     processMessages();
-
-    // Blit back-buffer → screen
     HDC hdc = GetDC(hwnd);
-    BitBlt(hdc, 0, 0, clientW, clientH, hdcMem, 0, 0, SRCCOPY);
+    BitBlt(hdc, 0, 0, layout.clientW, layout.clientH, hdcMem, 0, 0, SRCCOPY);
     ReleaseDC(hwnd, hdc);
 }
 
-void GdiRenderer::setHighScore(int highScore) {
-    cachedHighScore = highScore;
-}
-
 // ---------------------------------------------------------------------------
-// Message pump (non-blocking)
+// Message pump
 // ---------------------------------------------------------------------------
-
 void GdiRenderer::processMessages() {
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -271,193 +225,171 @@ void GdiRenderer::processMessages() {
 }
 
 // ---------------------------------------------------------------------------
-// Frame composition — routes to the right paint path
+// Screen painters
 // ---------------------------------------------------------------------------
+void GdiRenderer::paintMenu(const GameSnapshot& s) {
+    int cx = layout.clientW / 2;
+    int cy = layout.clientH / 2;
+    int bw = layout.tile * 11;
+    int bh = layout.tile * 9;
+    int bx = cx - bw / 2;
+    int by = cy - bh / 2;
 
-void GdiRenderer::paintFrame() {
-    if (!hdcMem) return;
+    fillRect(bx, by, bw, bh, COL_OVERLAY);
+    drawRect(bx, by, bw, bh, COL_BORDER, 2);
 
-    // Fill background
-    fillRect(0, 0, clientW, clientH, COL_BG);
+    int ty = by + layout.tile;
+    drawText(cx, ty, "B L I X",       hFontLarge, COL_TEXT,     TA_CENTER); ty += layout.tile + 4;
+    drawText(cx, ty, "Tetris Clone",  hFontSmall, COL_TEXT_DIM, TA_CENTER); ty += layout.tile + 8;
 
-    if (showMenu) {
-        paintMenuScreen();
-        return;
-    }
+    std::string hs = "Best: " + std::to_string(s.highScore);
+    drawText(cx, ty, hs,              hFontSmall, COL_GOLD,     TA_CENTER); ty += layout.tile + 8;
 
-    paintBoard();
-    paintHud();
-    paintNextPiece();
+    drawText(cx, ty, "Enter / Space", hFontSmall, COL_TEXT,     TA_CENTER); ty += layout.fontSmall + 4;
+    drawText(cx, ty, "to play",       hFontSmall, COL_TEXT_DIM, TA_CENTER); ty += layout.tile + 4;
+    drawText(cx, ty, "Escape to quit",hFontSmall, COL_TEXT_DIM, TA_CENTER);
+}
 
-    if (overlayPause)    paintPauseOverlay();
-    if (overlayGameOver) paintGameOverOverlay();
+void GdiRenderer::paintPlaying(const GameSnapshot& s) {
+    paintBoard   (s);
+    paintHud     (s);
+    paintNextPiece(s);
+}
+
+void GdiRenderer::paintPaused(const GameSnapshot& s) {
+    paintBoard   (s);
+    paintHud     (s);
+    paintNextPiece(s);
+    paintPauseOverlay();
+}
+
+void GdiRenderer::paintGameOver(const GameSnapshot& s) {
+    paintBoard   (s);
+    paintHud     (s);
+    paintNextPiece(s);
+    paintGameOverOverlay(s);
 }
 
 // ---------------------------------------------------------------------------
-// Board painting
+// Board
 // ---------------------------------------------------------------------------
-
-void GdiRenderer::paintBoard() {
-    // Board outer border
-    int bx = BOARD_OX;
-    int by = BOARD_OY;
-    int bw = Constants::BOARD_WIDTH  * TILE;
-    int bh = Constants::BOARD_HEIGHT * TILE;
+void GdiRenderer::paintBoard(const GameSnapshot& s) {
+    const int t  = layout.tile;
+    const int bx = layout.boardOX;
+    const int by = layout.boardOY;
+    const int bw = Constants::BOARD_WIDTH  * t;
+    const int bh = Constants::BOARD_HEIGHT * t;
 
     fillRect(bx, by, bw, bh, COL_BOARD_BG);
     drawRect(bx - 2, by - 2, bw + 4, bh + 4, COL_BORDER, 2);
 
-    // Draw faint grid lines
-    HPEN hPenGrid  = CreatePen(PS_SOLID, 1, COL_GRID);
-    HPEN hPenOld   = static_cast<HPEN>(SelectObject(hdcMem, hPenGrid));
+    // Grid lines
+    HPEN hPenGrid = CreatePen(PS_SOLID, 1, COL_GRID);
+    HPEN hPenOld  = static_cast<HPEN>(SelectObject(hdcMem, hPenGrid));
     for (int col = 1; col < Constants::BOARD_WIDTH; ++col) {
-        int x = bx + col * TILE;
-        MoveToEx(hdcMem, x, by, nullptr);
+        int x = bx + col * t;
+        MoveToEx(hdcMem, x, by,      nullptr);
         LineTo  (hdcMem, x, by + bh);
     }
     for (int row = 1; row < Constants::BOARD_HEIGHT; ++row) {
-        int y = by + row * TILE;
-        MoveToEx(hdcMem, bx,       y, nullptr);
-        LineTo  (hdcMem, bx + bw,  y);
+        int y = by + row * t;
+        MoveToEx(hdcMem, bx,      y, nullptr);
+        LineTo  (hdcMem, bx + bw, y);
     }
     SelectObject(hdcMem, hPenOld);
     DeleteObject(hPenGrid);
 
-    if (!cachedBoard) return;
-
-    // Fixed board cells
-    for (int row = 0; row < Constants::BOARD_HEIGHT; ++row) {
-        for (int col = 0; col < Constants::BOARD_WIDTH; ++col) {
-            auto cell = cachedBoard->getCell(col, row);
-            if (cell.has_value()) {
-                drawTile(col, row, tileColor(cell.value()), tileBorder(cell.value()));
-            }
-        }
-    }
+    // Fixed cells
+    for (int row = 0; row < Constants::BOARD_HEIGHT; ++row)
+        for (int col = 0; col < Constants::BOARD_WIDTH; ++col)
+            if (s.board[row][col].has_value())
+                drawTile(col, row, tileColor(*s.board[row][col]),
+                                   tileBorder(*s.board[row][col]));
 
     // Active piece
-    if (cachedPiece) {
-        COLORREF fill   = tileColor(cachedPiece->type);
-        COLORREF border = tileBorder(cachedPiece->type);
-        for (const auto& blk : cachedPiece->getBlockPositions()) {
-            if (blk.y >= 0) {
-                drawTile(blk.x, blk.y, fill, border);
-            }
-        }
+    if (s.activePiece.has_value()) {
+        COLORREF fill  = tileColor (s.activePiece->type);
+        COLORREF bevel = tileBorder(s.activePiece->type);
+        for (const auto& blk : s.activePiece->blocks)
+            if (blk.y >= 0) drawTile(blk.x, blk.y, fill, bevel);
     }
 }
 
 // ---------------------------------------------------------------------------
-// HUD painting  (right panel)
+// HUD
 // ---------------------------------------------------------------------------
+void GdiRenderer::paintHud(const GameSnapshot& s) {
+    const int t  = layout.tile;
+    int px = layout.panelOX;
+    int py = layout.boardOY;
 
-void GdiRenderer::paintHud() {
-    int px = PANEL_OX;
-    int py = BOARD_OY;
-
-    // Title
     drawText(px, py, "BLIX", hFontLarge, COL_TEXT);
-    py += 36;
+    py += layout.fontLarge + t / 2;
 
-    // Score / Level / Lines blocks
     auto block = [&](const std::string& label, int value) {
         drawText(px, py, label, hFontSmall, COL_TEXT_DIM);
-        py += 18;
-        std::string val = std::to_string(value);
-        drawText(px, py, val, hFontLarge, COL_TEXT);
-        py += 32;
+        py += layout.fontSmall + 2;
+        drawText(px, py, std::to_string(value), hFontLarge, COL_TEXT);
+        py += layout.fontLarge + t / 2;
     };
 
-    block("SCORE", cachedScore);
-    block("LEVEL", cachedLevel);
-    block("LINES", cachedLines);
-
-    // Controls hint at bottom
-    int hintY = BOARD_OY + Constants::BOARD_HEIGHT * TILE - 80;
-    drawText(px, hintY,      "\x1B \x1A  Move",       hFontSmall, COL_TEXT_DIM);
-    drawText(px, hintY + 18, "\x18  Rotate",          hFontSmall, COL_TEXT_DIM);
-    drawText(px, hintY + 36, "Dn  Soft drop",         hFontSmall, COL_TEXT_DIM);
-    drawText(px, hintY + 54, "Spc Hard drop",         hFontSmall, COL_TEXT_DIM);
-    drawText(px, hintY + 72, "Esc Pause",             hFontSmall, COL_TEXT_DIM);
+    block("SCORE", s.score);
+    block("LEVEL", s.level);
+    block("LINES", s.linesCleared);
 }
 
 // ---------------------------------------------------------------------------
 // Next-piece preview
 // ---------------------------------------------------------------------------
+void GdiRenderer::paintNextPiece(const GameSnapshot& s) {
+    const int t  = layout.tile;
+    int px = layout.panelOX;
 
-void GdiRenderer::paintNextPiece() {
-    int px  = PANEL_OX;
-    int py  = BOARD_OY + 180;   // below score/level/lines blocks
+    // Position below the HUD blocks (title + 3 blocks × ~3 tile-heights each)
+    int py = layout.boardOY + layout.fontLarge + t / 2
+             + 3 * (layout.fontSmall + 2 + layout.fontLarge + t / 2);
 
     drawText(px, py, "NEXT", hFontSmall, COL_TEXT_DIM);
-    py += 20;
+    py += layout.fontSmall + 4;
 
-    // 4×4 preview grid background
-    int gridW = 4 * PREVIEW_SZ;
-    int gridH = 4 * PREVIEW_SZ;
-    fillRect(px, py, gridW, gridH, COL_BOARD_BG);
-    drawRect(px - 1, py - 1, gridW + 2, gridH + 2, COL_BORDER, 1);
+    int psz = layout.previewSz;
+    int gw  = 4 * psz;
+    int gh  = 4 * psz;
+    fillRect(px, py, gw, gh, COL_BOARD_BG);
+    drawRect(px - 1, py - 1, gw + 2, gh + 2, COL_BORDER, 1);
 
-    // Build shape at rotation 0 (same data as ConsoleRenderer::getPreviewShape)
-    std::array<Position, 4> shape;
-    switch (cachedNext) {
-        case TetrominoType::I: shape = {Position{0,1},{1,1},{2,1},{3,1}}; break;
-        case TetrominoType::O: shape = {Position{1,1},{2,1},{1,2},{2,2}}; break;
-        case TetrominoType::T: shape = {Position{1,0},{0,1},{1,1},{2,1}}; break;
-        case TetrominoType::S: shape = {Position{1,0},{2,0},{0,1},{1,1}}; break;
-        case TetrominoType::Z: shape = {Position{0,0},{1,0},{1,1},{2,1}}; break;
-        case TetrominoType::J: shape = {Position{0,0},{0,1},{1,1},{2,1}}; break;
-        case TetrominoType::L: shape = {Position{2,0},{0,1},{1,1},{2,1}}; break;
-        default:               shape = {Position{0,0},{1,0},{2,0},{3,0}}; break;
-    }
-
-    COLORREF fill   = tileColor(cachedNext);
-    COLORREF border = tileBorder(cachedNext);
-
+    auto shape = previewShape(s.nextPiece);
+    COLORREF fill  = tileColor (s.nextPiece);
+    COLORREF bevel = tileBorder(s.nextPiece);
     for (const auto& blk : shape) {
-        int tx = px + blk.x * PREVIEW_SZ + 1;
-        int ty = py + blk.y * PREVIEW_SZ + 1;
-        int sz = PREVIEW_SZ - 2;
+        int tx = px + blk.x * psz + 1;
+        int ty = py + blk.y * psz + 1;
+        int sz = psz - 2;
         fillRect(tx, ty, sz, sz, fill);
-        drawRect(tx, ty, sz, sz, border, 1);
+        drawRect(tx, ty, sz, sz, bevel, 1);
     }
+
+    // Controls hint, anchored to board bottom
+    int hintY = layout.boardOY + Constants::BOARD_HEIGHT * t - t * 3;
+    int lh    = layout.fontSmall + 4;
+    drawText(px, hintY,         "\x1B\x1A  Move",     hFontSmall, COL_TEXT_DIM);
+    drawText(px, hintY + lh,    "\x18  Rotate",       hFontSmall, COL_TEXT_DIM);
+    drawText(px, hintY + lh*2,  "Dn  Soft drop",      hFontSmall, COL_TEXT_DIM);
+    drawText(px, hintY + lh*3,  "Spc Hard drop",      hFontSmall, COL_TEXT_DIM);
+    drawText(px, hintY + lh*4,  "Esc Pause",          hFontSmall, COL_TEXT_DIM);
 }
 
 // ---------------------------------------------------------------------------
-// Pause overlay
+// Overlays
 // ---------------------------------------------------------------------------
-
 void GdiRenderer::paintPauseOverlay() {
-    int bx = BOARD_OX;
-    int by = BOARD_OY;
-    int bw = Constants::BOARD_WIDTH  * TILE;
-    int bh = Constants::BOARD_HEIGHT * TILE;
+    int bx = layout.boardOX;
+    int by = layout.boardOY;
+    int bw = Constants::BOARD_WIDTH  * layout.tile;
+    int bh = Constants::BOARD_HEIGHT * layout.tile;
 
-    // Semi-transparent effect: draw a dark rect over the board
-    int ow = 180, oh = 60;
-    int ox = bx + (bw - ow) / 2;
-    int oy = by + (bh - oh) / 2;
-
-    fillRect(ox, oy, ow, oh, COL_OVERLAY);
-    drawRect(ox, oy, ow, oh, COL_BORDER, 2);
-
-    // Centred text
-    int tx = ox + ow / 2;
-    drawText(tx, oy + 10, "PAUSED", hFontLarge, COL_TEXT, TA_CENTER);
-    drawText(tx, oy + 36, "Esc / P to resume", hFontSmall, COL_TEXT_DIM, TA_CENTER);
-}
-
-// ---------------------------------------------------------------------------
-// Game-over overlay
-// ---------------------------------------------------------------------------
-
-void GdiRenderer::paintGameOverOverlay() {
-    int bx = BOARD_OX;
-    int by = BOARD_OY;
-    int bw = Constants::BOARD_WIDTH  * TILE;
-    int bh = Constants::BOARD_HEIGHT * TILE;
-
-    int ow = 230, oh = 150;
+    int ow = layout.tile * 7;
+    int oh = layout.tile * 3;
     int ox = bx + (bw - ow) / 2;
     int oy = by + (bh - oh) / 2;
 
@@ -465,96 +397,75 @@ void GdiRenderer::paintGameOverOverlay() {
     drawRect(ox, oy, ow, oh, COL_BORDER, 2);
 
     int cx = ox + ow / 2;
-    int ty = oy + 10;
-
-    drawText(cx, ty,       "GAME OVER",                       hFontLarge, COL_TEXT,     TA_CENTER);
-    ty += 30;
-
-    std::string scoreStr = "Score: " + std::to_string(overlayScore);
-    drawText(cx, ty, scoreStr, hFontSmall, COL_TEXT, TA_CENTER);
-    ty += 22;
-
-    bool newRecord = (overlayScore > 0 && overlayScore >= overlayHigh);
-    std::string hsStr = "Best:  " + std::to_string(overlayHigh);
-    if (newRecord) hsStr += "  *NEW*";
-    drawText(cx, ty, hsStr, hFontSmall, newRecord ? COL_GOLD : COL_TEXT_DIM, TA_CENTER);
-    ty += 30;
-
-    drawText(cx, ty,      "Enter / Space  : Menu",  hFontSmall, COL_TEXT_DIM, TA_CENTER);
-    ty += 18;
-    drawText(cx, ty,      "Escape         : Quit",  hFontSmall, COL_TEXT_DIM, TA_CENTER);
+    drawText(cx, oy + layout.tile / 2,
+             "PAUSED", hFontLarge, COL_TEXT, TA_CENTER);
+    drawText(cx, oy + layout.tile / 2 + layout.fontLarge + 4,
+             "Esc / P to resume", hFontSmall, COL_TEXT_DIM, TA_CENTER);
 }
 
-// ---------------------------------------------------------------------------
-// Menu screen
-// ---------------------------------------------------------------------------
+void GdiRenderer::paintGameOverOverlay(const GameSnapshot& s) {
+    int bx = layout.boardOX;
+    int by = layout.boardOY;
+    int bw = Constants::BOARD_WIDTH  * layout.tile;
+    int bh = Constants::BOARD_HEIGHT * layout.tile;
 
-void GdiRenderer::paintMenuScreen() {
-    int cx = clientW / 2;
-    int cy = clientH / 2;
+    int ow = layout.tile * 9;
+    int oh = layout.tile * 6;
+    int ox = bx + (bw - ow) / 2;
+    int oy = by + (bh - oh) / 2;
 
-    int bw = 300, bh = 240;
-    int bx = cx - bw / 2;
-    int by = cy - bh / 2;
+    fillRect(ox, oy, ow, oh, COL_OVERLAY);
+    drawRect(ox, oy, ow, oh, COL_BORDER, 2);
 
-    fillRect(bx, by, bw, bh, COL_OVERLAY);
-    drawRect(bx, by, bw, bh, COL_BORDER, 2);
+    int cx  = ox + ow / 2;
+    int ty  = oy + layout.tile / 2;
+    int lh  = layout.fontSmall + 6;
+    int lhL = layout.fontLarge + 8;
 
-    int ty = by + 20;
-    drawText(cx, ty, "B L I X",          hFontLarge, COL_TEXT, TA_CENTER);  ty += 28;
-    drawText(cx, ty, "Tetris Clone",      hFontSmall, COL_TEXT_DIM, TA_CENTER);  ty += 36;
+    drawText(cx, ty, "GAME OVER", hFontLarge, COL_TEXT, TA_CENTER); ty += lhL;
 
-    std::string hsStr = "Best: " + std::to_string(cachedHighScore);
-    drawText(cx, ty, hsStr,              hFontSmall, COL_GOLD, TA_CENTER);  ty += 36;
+    std::string scoreStr = "Score: " + std::to_string(s.score);
+    drawText(cx, ty, scoreStr, hFontSmall, COL_TEXT, TA_CENTER); ty += lh;
 
-    drawText(cx, ty, "Enter / Space",    hFontSmall, COL_TEXT, TA_CENTER);  ty += 18;
-    drawText(cx, ty, "to play",          hFontSmall, COL_TEXT_DIM, TA_CENTER);  ty += 30;
+    bool newRecord  = (s.score > 0 && s.score >= s.highScore);
+    std::string hsStr = "Best:  " + std::to_string(s.highScore);
+    if (newRecord) hsStr += "  *NEW*";
+    drawText(cx, ty, hsStr, hFontSmall,
+             newRecord ? COL_GOLD : COL_TEXT_DIM, TA_CENTER); ty += lh + layout.tile / 2;
 
-    drawText(cx, ty, "Escape to quit",   hFontSmall, COL_TEXT_DIM, TA_CENTER);
+    drawText(cx, ty, "Enter / Space : Menu", hFontSmall, COL_TEXT_DIM, TA_CENTER); ty += lh;
+    drawText(cx, ty, "Escape        : Quit", hFontSmall, COL_TEXT_DIM, TA_CENTER);
 }
 
 // ---------------------------------------------------------------------------
 // Drawing primitives
 // ---------------------------------------------------------------------------
-
-void GdiRenderer::drawTile(int col, int row, COLORREF fill, COLORREF border) {
-    int x = BOARD_OX + col * TILE + BORDER;
-    int y = BOARD_OY + row * TILE + BORDER;
-    int s = TILE - BORDER * 2;
+void GdiRenderer::drawTile(int col, int row, COLORREF fill, COLORREF bevel) {
+    const int b  = layout.border;
+    const int x  = layout.boardOX + col * layout.tile + b;
+    const int y  = layout.boardOY + row * layout.tile + b;
+    const int s  = layout.tile - b * 2;
 
     fillRect(x, y, s, s, fill);
 
-    // Simple 3-D bevel: lighter top-left, darker bottom-right
+    // Lighter top-left bevel
     COLORREF light = RGB(
-        min(255, GetRValue(fill) + 60),
-        min(255, GetGValue(fill) + 60),
-        min(255, GetBValue(fill) + 60));
-    COLORREF dark  = border;
+        std::min(255, GetRValue(fill) + 60),
+        std::min(255, GetGValue(fill) + 60),
+        std::min(255, GetBValue(fill) + 60));
 
-    // Top edge
-    HPEN hPen  = CreatePen(PS_SOLID, 1, light);
-    HPEN hOld  = static_cast<HPEN>(SelectObject(hdcMem, hPen));
-    MoveToEx(hdcMem, x,       y,     nullptr);
-    LineTo  (hdcMem, x + s,   y);
-    // Left edge
-    MoveToEx(hdcMem, x,       y,     nullptr);
-    LineTo  (hdcMem, x,       y + s);
-    SelectObject(hdcMem, hOld);
-    DeleteObject(hPen);
+    HPEN hPen = CreatePen(PS_SOLID, 1, light);
+    HPEN hOld = static_cast<HPEN>(SelectObject(hdcMem, hPen));
+    MoveToEx(hdcMem, x,     y,     nullptr); LineTo(hdcMem, x + s, y);
+    MoveToEx(hdcMem, x,     y,     nullptr); LineTo(hdcMem, x,     y + s);
+    SelectObject(hdcMem, hOld); DeleteObject(hPen);
 
-    // Bottom + right edges (darker)
-    hPen = CreatePen(PS_SOLID, 1, dark);
+    // Darker bottom-right bevel
+    hPen = CreatePen(PS_SOLID, 1, bevel);
     hOld = static_cast<HPEN>(SelectObject(hdcMem, hPen));
-    MoveToEx(hdcMem, x,       y + s - 1, nullptr);
-    LineTo  (hdcMem, x + s,   y + s - 1);
-    MoveToEx(hdcMem, x + s - 1, y,       nullptr);
-    LineTo  (hdcMem, x + s - 1, y + s);
-    SelectObject(hdcMem, hOld);
-    DeleteObject(hPen);
-}
-
-void GdiRenderer::drawPreviewTile(int px, int py, COLORREF fill) {
-    fillRect(px + 1, py + 1, PREVIEW_SZ - 2, PREVIEW_SZ - 2, fill);
+    MoveToEx(hdcMem, x,       y + s - 1, nullptr); LineTo(hdcMem, x + s, y + s - 1);
+    MoveToEx(hdcMem, x + s - 1, y,       nullptr); LineTo(hdcMem, x + s - 1, y + s);
+    SelectObject(hdcMem, hOld); DeleteObject(hPen);
 }
 
 void GdiRenderer::fillRect(int x, int y, int w, int h, COLORREF color) {
@@ -564,9 +475,9 @@ void GdiRenderer::fillRect(int x, int y, int w, int h, COLORREF color) {
     DeleteObject(hBr);
 }
 
-void GdiRenderer::drawRect(int x, int y, int w, int h, COLORREF color, int thickness) {
-    HPEN hPen = CreatePen(PS_SOLID, thickness, color);
-    HPEN hOld = static_cast<HPEN>(SelectObject(hdcMem, hPen));
+void GdiRenderer::drawRect(int x, int y, int w, int h, COLORREF color, int thick) {
+    HPEN hPen   = CreatePen(PS_SOLID, thick, color);
+    HPEN hOld   = static_cast<HPEN>(SelectObject(hdcMem, hPen));
     HBRUSH hOldBr = static_cast<HBRUSH>(SelectObject(hdcMem, GetStockObject(NULL_BRUSH)));
     Rectangle(hdcMem, x, y, x + w, y + h);
     SelectObject(hdcMem, hOld);
@@ -577,19 +488,31 @@ void GdiRenderer::drawRect(int x, int y, int w, int h, COLORREF color, int thick
 void GdiRenderer::drawText(int x, int y, const std::string& text,
                            HFONT font, COLORREF color, UINT align) {
     if (!hdcMem || text.empty()) return;
-
-    HFONT hOldFont = static_cast<HFONT>(SelectObject(hdcMem, font ? font : hFontSmall));
+    HFONT hOld = static_cast<HFONT>(SelectObject(hdcMem, font ? font : hFontSmall));
     SetTextColor(hdcMem, color);
     SetBkMode   (hdcMem, TRANSPARENT);
     SetTextAlign(hdcMem, align | TA_TOP);
 
-    // Convert narrow string to wide for TextOutW
     int len  = static_cast<int>(text.size());
     int wlen = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), len, nullptr, 0);
     std::wstring wtext(wlen, L'\0');
     MultiByteToWideChar(CP_UTF8, 0, text.c_str(), len, wtext.data(), wlen);
-
     TextOutW(hdcMem, x, y, wtext.c_str(), wlen);
+    SelectObject(hdcMem, hOld);
+}
 
-    SelectObject(hdcMem, hOldFont);
+// ---------------------------------------------------------------------------
+// Preview shape helper (rotation 0 for each type)
+// ---------------------------------------------------------------------------
+std::array<Position, 4> GdiRenderer::previewShape(TetrominoType t) {
+    switch (t) {
+        case TetrominoType::I: return {Position{0,1},{1,1},{2,1},{3,1}};
+        case TetrominoType::O: return {Position{1,1},{2,1},{1,2},{2,2}};
+        case TetrominoType::T: return {Position{1,0},{0,1},{1,1},{2,1}};
+        case TetrominoType::S: return {Position{1,0},{2,0},{0,1},{1,1}};
+        case TetrominoType::Z: return {Position{0,0},{1,0},{1,1},{2,1}};
+        case TetrominoType::J: return {Position{0,0},{0,1},{1,1},{2,1}};
+        case TetrominoType::L: return {Position{2,0},{0,1},{1,1},{2,1}};
+        default:               return {Position{0,0},{1,0},{2,0},{3,0}};
+    }
 }

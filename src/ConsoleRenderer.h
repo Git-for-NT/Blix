@@ -1,70 +1,51 @@
 #pragma once
 #include "IRenderer.h"
-#include "GameBoard.h"
-#include "Tetromino.h"
-#include "ScoreSystem.h"
-#include <string>
-#include <array>
+#include "GameSnapshot.h"
 #include <windows.h>
+#include <array>
+#include <string>
 
-// Concrete IRenderer implementation using Windows Console API.
-// Uses SetConsoleTextAttribute for per-tetromino-type colors and cursor
-// repositioning (rather than system("cls")) to eliminate flicker.
+// ---------------------------------------------------------------------------
+// ConsoleRenderer
+//
+// IRenderer implementation using the Windows Console API.
+// Reads a GameSnapshot and draws to the console each frame.
+//
+// Flicker-free technique: cursor is repositioned to (0,0) rather than
+// clearing the screen on every frame.  system("cls") is only called on
+// screen transitions (menu ↔ playing ↔ game over).
+// ---------------------------------------------------------------------------
 class ConsoleRenderer : public IRenderer {
 public:
     ConsoleRenderer();
     ~ConsoleRenderer() override;
 
-    // IRenderer implementation
-    void renderBoard(const GameBoard& board) override;
-    void renderTetromino(const Tetromino& tetromino) override;
-    void renderScore(const ScoreSystem& score) override;
-    void renderNextPiece(TetrominoType type) override;
-    void renderPauseOverlay() override;
-    void renderGameOverOverlay(int finalScore, int highScore) override;
-    void renderMenu() override;
-    void clear() override;
-    void present() override;
-
-    // Full-frame composite render — convenience method combining board + piece + HUD.
-    void render(const GameBoard& board, const Tetromino* currentPiece,
-                int score, int level, int lines, TetrominoType nextPiece);
-
-    // Set the high score shown on the menu screen.
-    void setHighScore(int hs) { cachedHighScore = hs; }
+    // IRenderer
+    void render (const GameSnapshot& snapshot) override;
+    void present()                             override;  // no-op for console
 
 private:
-    HANDLE  hConsole;           // STD_OUTPUT_HANDLE
-    WORD    defaultAttrib;      // Original console color attributes (restored on exit)
+    HANDLE  hConsole      = INVALID_HANDLE_VALUE;
+    WORD    defaultAttrib = 7;
 
-    // Cached state so individual render* calls can compose the full frame
-    const GameBoard*  cachedBoard      = nullptr;
-    const Tetromino*  cachedPiece      = nullptr;
-    int               cachedScore      = 0;
-    int               cachedLevel      = 1;
-    int               cachedLines      = 0;
-    TetrominoType     cachedNext       = TetrominoType::I;
-    int               cachedHighScore  = 0;
+    // Track last screen so we know when to do a full cls
+    RenderScreen lastScreen = RenderScreen::Menu;
+    bool         firstFrame = true;
 
-    // Cursor helpers
+    // Per-screen render helpers
+    void renderMenu    (const GameSnapshot& s);
+    void renderPlaying (const GameSnapshot& s);
+    void renderPaused  (const GameSnapshot& s);
+    void renderGameOver(const GameSnapshot& s);
+
+    // Shared sub-renderers
+    void renderBoard   (const GameSnapshot& s);  // board + active piece + HUD in one pass
+
+    // Console helpers
     void setCursorPosition(int x, int y);
-    void setCursorVisible(bool visible);
+    void clearScreen();
 
-    // Color helpers
-    WORD  colorForType(TetrominoType type) const;
-    void  setColor(WORD attrib);
-    void  resetColor();
-
-    // Character helpers
-    char getCharForType(TetrominoType type) const;
-    std::array<Position, 4> getPreviewShape(TetrominoType type) const;
-
-    // Character pair rendered for one board cell (2 chars wide)
-    const char* blockStr() const { return "[]"; }
-    const char* emptyStr() const { return "  "; }
-
-    // Right-panel content for a given board row (0-based).
-    // Returns a fixed-width string (padded with spaces) so stale text is erased.
-    std::string sidePanelLine(int row, int score, int level, int lines,
-                              TetrominoType nextPiece) const;
+    // Character / shape helpers
+    static char                     charForType(TetrominoType t);
+    static std::array<Position, 4>  previewShape(TetrominoType t);
 };

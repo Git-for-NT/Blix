@@ -17,10 +17,7 @@ TetrisGame::TetrisGame(IInputHandler&  inputHandler,
     , state(GameState::Menu)
     , dropInterval(std::chrono::milliseconds(Constants::INITIAL_DROP_SPEED_MS))
     , lastDropTime(std::chrono::steady_clock::now())
-    , lastRenderedState(GameState::Menu)
-    , needsStaticRedraw(true)
 {
-    renderer.setHighScore(highScore);
 }
 
 // ---------------------------------------------------------------------------
@@ -28,14 +25,60 @@ TetrisGame::TetrisGame(IInputHandler&  inputHandler,
 // ---------------------------------------------------------------------------
 
 void TetrisGame::run() {
-    renderer.clear();
-
     while (true) {
         update();
-        render();
+
+        // Build a pure-data snapshot and hand it to the renderer.
+        // The renderer owns all display decisions — game logic is done here.
+        GameSnapshot snap = buildSnapshot();
+        renderer.render(snap);
+        renderer.present();
+
         std::this_thread::sleep_for(
             std::chrono::milliseconds(Constants::FRAME_TIME_MS));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot builder  — the single bridge between game logic and render layers
+// ---------------------------------------------------------------------------
+
+GameSnapshot TetrisGame::buildSnapshot() const {
+    GameSnapshot snap;
+
+    // Map GameState → RenderScreen
+    switch (state) {
+        case GameState::Menu:     snap.screen = RenderScreen::Menu;     break;
+        case GameState::Playing:  snap.screen = RenderScreen::Playing;  break;
+        case GameState::Paused:   snap.screen = RenderScreen::Paused;   break;
+        case GameState::GameOver: snap.screen = RenderScreen::GameOver; break;
+    }
+
+    // Copy board cells
+    for (int row = 0; row < Constants::BOARD_HEIGHT; ++row)
+        for (int col = 0; col < Constants::BOARD_WIDTH; ++col)
+            snap.board[row][col] = board.getCell(col, row);
+
+    // Active piece (only during Playing / Paused)
+    if (state == GameState::Playing || state == GameState::Paused) {
+        if (pieceManager.hasCurrentPiece()) {
+            const Tetromino& piece = pieceManager.getCurrentPiece();
+            GameSnapshot::ActivePiece ap;
+            ap.type   = piece.type;
+            auto blks = piece.getBlockPositions();
+            for (int i = 0; i < 4; ++i) ap.blocks[i] = blks[i];
+            snap.activePiece = ap;
+        }
+    }
+
+    // HUD values
+    snap.score        = scoreSystem.getScore();
+    snap.level        = scoreSystem.getLevel();
+    snap.linesCleared = scoreSystem.getLinesCleared();
+    snap.highScore    = highScore;
+    snap.nextPiece    = pieceManager.getNextPieceType();
+
+    return snap;
 }
 
 // ---------------------------------------------------------------------------
@@ -54,11 +97,13 @@ void TetrisGame::transitionTo(GameState newState) {
 
         case GameState::Playing:
             if (state == GameState::Menu) {
+                // Fresh start
                 scoreSystem.reset();
                 dropInterval = std::chrono::milliseconds(Constants::INITIAL_DROP_SPEED_MS);
                 board.clear();
                 spawnPiece();
             }
+            // Resume from Paused: no reset
             lastDropTime = std::chrono::steady_clock::now();
             break;
 
@@ -71,10 +116,6 @@ void TetrisGame::transitionTo(GameState newState) {
     }
 
     state = newState;
-
-    renderer.clear();
-    lastRenderedState = newState;
-    needsStaticRedraw = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +148,8 @@ void TetrisGame::updatePlaying() {
     if (state != GameState::Playing) return;
 
     auto now     = std::chrono::steady_clock::now();
-    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastDropTime);
+    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                       now - lastDropTime);
 
     if (elapsed >= dropInterval) {
         dropPiece();
@@ -134,52 +176,6 @@ void TetrisGame::updateGameOver() {
 }
 
 // ---------------------------------------------------------------------------
-// Render
-// ---------------------------------------------------------------------------
-
-void TetrisGame::render() {
-    switch (state) {
-        case GameState::Menu:     renderMenu();     break;
-        case GameState::Playing:  renderPlaying();  break;
-        case GameState::Paused:   renderPaused();   break;
-        case GameState::GameOver: renderGameOver(); break;
-    }
-}
-
-void TetrisGame::renderMenu() {
-    if (!needsStaticRedraw) return;
-    needsStaticRedraw = false;
-
-    renderer.renderMenu();
-    renderer.present();
-}
-
-void TetrisGame::renderPlaying() {
-    const Tetromino* piece = pieceManager.hasCurrentPiece()
-                           ? &pieceManager.getCurrentPiece()
-                           : nullptr;
-
-    renderer.renderBoard(board);
-    if (piece) renderer.renderTetromino(*piece);
-    renderer.renderScore(scoreSystem);
-    renderer.renderNextPiece(pieceManager.getNextPieceType());
-    renderer.present();
-}
-
-void TetrisGame::renderPaused() {
-    renderer.renderPauseOverlay();
-    renderer.present();
-}
-
-void TetrisGame::renderGameOver() {
-    if (!needsStaticRedraw) return;
-    needsStaticRedraw = false;
-
-    renderer.renderGameOverOverlay(scoreSystem.getScore(), highScore);
-    renderer.present();
-}
-
-// ---------------------------------------------------------------------------
 // High score
 // ---------------------------------------------------------------------------
 
@@ -188,7 +184,6 @@ void TetrisGame::checkAndSaveHighScore() {
     if (current > highScore) {
         highScore = current;
         config.saveHighScore(highScore);
-        renderer.setHighScore(highScore);
     }
 }
 

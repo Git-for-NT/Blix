@@ -1,92 +1,129 @@
 #include "ConsoleRenderer.h"
 #include "Constants.h"
 #include <iostream>
-#include <windows.h>
+#include <string>
+
+// ---------------------------------------------------------------------------
+// Construction / Destruction
+// ---------------------------------------------------------------------------
 
 ConsoleRenderer::ConsoleRenderer() {
-    // Set console to UTF-8 for better character support
     SetConsoleOutputCP(CP_UTF8);
-    hConsole     = GetStdHandle(STD_OUTPUT_HANDLE);
-    defaultAttrib = 7;  // default white-on-black; updated after first color read
+    hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
     CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (GetConsoleScreenBufferInfo(hConsole, &csbi)) {
+    if (GetConsoleScreenBufferInfo(hConsole, &csbi))
         defaultAttrib = csbi.wAttributes;
-    }
 }
 
 ConsoleRenderer::~ConsoleRenderer() {
-    // Restore original console text attributes on destruction
-    if (hConsole != INVALID_HANDLE_VALUE) {
+    if (hConsole != INVALID_HANDLE_VALUE)
         SetConsoleTextAttribute(hConsole, defaultAttrib);
-    }
 }
 
 // ---------------------------------------------------------------------------
-// IRenderer interface implementation
+// IRenderer — present  (console output is immediate; nothing to flush)
 // ---------------------------------------------------------------------------
 
-void ConsoleRenderer::clear() {
-    system("cls");
-}
+void ConsoleRenderer::present() { /* intentionally empty */ }
 
-void ConsoleRenderer::present() {
-    // Console output is immediate; nothing to flush/swap.
-}
+// ---------------------------------------------------------------------------
+// IRenderer — render
+//
+// Routes to the right per-screen helper.  Clears the screen on transitions
+// between fundamentally different layouts (menu ↔ board screens).
+// ---------------------------------------------------------------------------
 
-void ConsoleRenderer::renderBoard(const GameBoard& board) {
-    cachedBoard = &board;
-    // Full composite render is deferred to present() or triggered via render()
-    // when all cached state is available.
-}
+void ConsoleRenderer::render(const GameSnapshot& snap) {
+    // Detect layout-breaking transitions and clear the screen
+    bool wasBoard  = (lastScreen == RenderScreen::Playing  ||
+                      lastScreen == RenderScreen::Paused   ||
+                      lastScreen == RenderScreen::GameOver);
+    bool isBoard   = (snap.screen == RenderScreen::Playing  ||
+                      snap.screen == RenderScreen::Paused   ||
+                      snap.screen == RenderScreen::GameOver);
+    bool transition = firstFrame
+                   || (snap.screen == RenderScreen::Menu && lastScreen != RenderScreen::Menu)
+                   || (isBoard && !wasBoard);
+    if (transition) clearScreen();
 
-void ConsoleRenderer::renderTetromino(const Tetromino& tetromino) {
-    cachedPiece = &tetromino;
-}
-
-void ConsoleRenderer::renderScore(const ScoreSystem& score) {
-    cachedScore = score.getScore();
-    cachedLevel = score.getLevel();
-    cachedLines = score.getLinesCleared();
-}
-
-void ConsoleRenderer::renderNextPiece(TetrominoType type) {
-    cachedNext = type;
-
-    // renderNextPiece is always the last render* call per frame.
-    // Compose the full frame now that all cached state is available.
-    if (cachedBoard) {
-        render(*cachedBoard, cachedPiece, cachedScore, cachedLevel, cachedLines, cachedNext);
-        // Reset piece cache so a missing piece next frame is not stale.
-        cachedPiece = nullptr;
+    switch (snap.screen) {
+        case RenderScreen::Menu:     renderMenu    (snap); break;
+        case RenderScreen::Playing:  renderPlaying (snap); break;
+        case RenderScreen::Paused:   renderPaused  (snap); break;
+        case RenderScreen::GameOver: renderGameOver(snap); break;
     }
+
+    lastScreen = snap.screen;
+    firstFrame = false;
 }
 
-void ConsoleRenderer::renderPauseOverlay() {
-    // Centre the overlay on the board.
-    // Board columns: 1 border + 10*2 chars = 21 chars wide (col 0..20).
-    // Target row: roughly mid-board (row 10 of 20).
-    // We overlay three lines; the middle one is centred within the 20-char board area.
-    //   "┌─────────────┐"  (15 chars)
-    //   "│   PAUSED    │"
-    //   "└─────────────┘"
-    // Left offset so it sits inside the board borders (board left border is col 0).
-    // Board inner width = 10*2 = 20 chars.  Box width = 15.  Padding = (20-15)/2 = 2 => col 3.
+// ---------------------------------------------------------------------------
+// Menu screen
+// ---------------------------------------------------------------------------
+
+void ConsoleRenderer::renderMenu(const GameSnapshot& s) {
+    // Only redraw on first entry — the menu is static
+    if (lastScreen == RenderScreen::Menu && !firstFrame) return;
+
+    setCursorPosition(0, 0);
+    // Unicode double-line box  (UTF-8 sequences)
+    std::cout << "\n\n";
+    std::cout << "  \xe2\x95\x94\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x97\n";
+    std::cout << "  \xe2\x95\x91      B L I X          \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x91   (Tetris Clone)      \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x91                       \xe2\x95\x91\n";
+
+    char hsLine[48];
+    snprintf(hsLine, sizeof(hsLine), "  \xe2\x95\x91  Best: %-14d\xe2\x95\x91", s.highScore);
+    std::cout << hsLine << "\n";
+
+    std::cout << "  \xe2\x95\x91                       \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x91  Enter / Space: Play  \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x91  Escape:        Quit  \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x9a\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x9d\n";
+}
+
+// ---------------------------------------------------------------------------
+// Playing screen (board + active piece + HUD, redrawn every frame)
+// ---------------------------------------------------------------------------
+
+void ConsoleRenderer::renderPlaying(const GameSnapshot& s) {
+    renderBoard(s);
+}
+
+// ---------------------------------------------------------------------------
+// Paused — board stays visible, overlay printed below board
+// ---------------------------------------------------------------------------
+
+void ConsoleRenderer::renderPaused(const GameSnapshot& s) {
+    renderBoard(s);
+
+    // Overlay drawn at mid-board using cursor positioning
+    // Board inner width = BOARD_WIDTH*2 chars = 20.  Box = 15 chars wide.
+    // Padding = (20-15)/2 = 2 → start at console col 3 (1 border + 2 padding)
     const int col = 3;
-    const int row = 9;  // rows 9-11 are mid-board
+    const int row = 9;   // mid-board row
 
     setCursorPosition(col, row);
-    std::cout << "\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x90";  // ┌─────────────┐
-
+    std::cout << "\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x90";
     setCursorPosition(col, row + 1);
-    std::cout << "\xe2\x94\x82  ** PAUSED **  \xe2\x94\x82";  // │  ** PAUSED **  │
-
+    std::cout << "\xe2\x94\x82  ** PAUSED **  \xe2\x94\x82";
     setCursorPosition(col, row + 2);
-    std::cout << "\xe2\x94\x94\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x98";  // └─────────────┘
+    std::cout << "\xe2\x94\x94\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x98";
 }
 
-void ConsoleRenderer::renderGameOverOverlay(int finalScore, int highScore) {
+// ---------------------------------------------------------------------------
+// Game over — board stays visible, overlay printed below board
+// ---------------------------------------------------------------------------
+
+void ConsoleRenderer::renderGameOver(const GameSnapshot& s) {
+    // Only redraw on first entry
+    if (lastScreen == RenderScreen::GameOver && !firstFrame) return;
+
+    renderBoard(s);
+
     const int col = 0;
-    const int row = 22;  // just below the board bottom border
+    const int row = 22;  // just below board bottom border
 
     setCursorPosition(col, row);
     std::cout << "  \xe2\x95\x94\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x97";
@@ -97,17 +134,17 @@ void ConsoleRenderer::renderGameOverOverlay(int finalScore, int highScore) {
 
     setCursorPosition(col, row + 3);
     char scoreLine[40];
-    snprintf(scoreLine, sizeof(scoreLine), "  \xe2\x95\x91   Score: %-10d  \xe2\x95\x91", finalScore);
+    snprintf(scoreLine, sizeof(scoreLine),
+             "  \xe2\x95\x91   Score: %-10d  \xe2\x95\x91", s.score);
     std::cout << scoreLine;
 
     setCursorPosition(col, row + 4);
     char hsLine[40];
-    const bool newRecord = (finalScore >= highScore && finalScore > 0);
-    if (newRecord) {
-        snprintf(hsLine, sizeof(hsLine), "  \xe2\x95\x91   Best:  %-10d* \xe2\x95\x91", highScore);
-    } else {
-        snprintf(hsLine, sizeof(hsLine), "  \xe2\x95\x91   Best:  %-10d  \xe2\x95\x91", highScore);
-    }
+    bool newRecord = (s.score > 0 && s.score >= s.highScore);
+    if (newRecord)
+        snprintf(hsLine, sizeof(hsLine), "  \xe2\x95\x91   Best:  %-10d* \xe2\x95\x91", s.highScore);
+    else
+        snprintf(hsLine, sizeof(hsLine), "  \xe2\x95\x91   Best:  %-10d  \xe2\x95\x91", s.highScore);
     std::cout << hsLine;
 
     setCursorPosition(col, row + 5);
@@ -120,103 +157,110 @@ void ConsoleRenderer::renderGameOverOverlay(int finalScore, int highScore) {
     std::cout << "  \xe2\x95\x9a\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x9d";
 }
 
-void ConsoleRenderer::renderMenu() {
-    // Menu is a static one-time draw; TetrisGame calls clear() before this.
-    std::cout << "\n\n";
-    std::cout << "  \xe2\x95\x94\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x97\n";
-    std::cout << "  \xe2\x95\x91      B L I X          \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x91   (Tetris Clone)      \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x91                       \xe2\x95\x91\n";
-
-    char hsLine[48];
-    snprintf(hsLine, sizeof(hsLine), "  \xe2\x95\x91  Best: %-14d\xe2\x95\x91", cachedHighScore);
-    std::cout << hsLine << "\n";
-
-    std::cout << "  \xe2\x95\x91                       \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x91  Enter / Space: Play  \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x91  Escape:        Quit  \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x9a\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x9d\n";
-}
-
 // ---------------------------------------------------------------------------
-// Internal composite renderer
+// Board renderer — single pass draws board + piece + side HUD
+// Repositions cursor to (0,0) each frame; no cls needed.
 // ---------------------------------------------------------------------------
 
-void ConsoleRenderer::render(const GameBoard& board, const Tetromino* currentPiece,
-                             int score, int level, int lines, TetrominoType nextPiece) {
+void ConsoleRenderer::renderBoard(const GameSnapshot& s) {
     setCursorPosition(0, 0);
 
-    std::cout << "\xe2\x95\x94\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x97  TETRIS\n";
+    // Build a set of active-piece positions for O(1) lookup per cell
+    bool pieceAt[Constants::BOARD_HEIGHT][Constants::BOARD_WIDTH] = {};
+    if (s.activePiece.has_value()) {
+        for (const auto& blk : s.activePiece->blocks) {
+            if (blk.y >= 0 && blk.y < Constants::BOARD_HEIGHT &&
+                blk.x >= 0 && blk.x < Constants::BOARD_WIDTH)
+                pieceAt[blk.y][blk.x] = true;
+        }
+    }
 
-    for (int y = 0; y < Constants::BOARD_HEIGHT; ++y) {
-        std::cout << "\xe2\x95\x91";
+    // Top border
+    // ╔══════════════════════╗  TETRIS
+    std::cout << "\xe2\x95\x94";
+    for (int i = 0; i < Constants::BOARD_WIDTH * 2; ++i) std::cout << "\xe2\x95\x90";
+    std::cout << "\xe2\x95\x97  BLIX\n";
 
-        for (int x = 0; x < Constants::BOARD_WIDTH; ++x) {
-            bool isCurrentPiece = false;
+    for (int row = 0; row < Constants::BOARD_HEIGHT; ++row) {
+        std::cout << "\xe2\x95\x91";   // left border ║
 
-            if (currentPiece) {
-                auto blocks = currentPiece->getBlockPositions();
-                for (const auto& block : blocks) {
-                    if (block.x == x && block.y == y) {
-                        isCurrentPiece = true;
-                        break;
-                    }
-                }
-            }
-
-            if (isCurrentPiece) {
-                std::cout << getCharForType(currentPiece->type) << " ";
-            } else if (board.isOccupied(x, y)) {
-                auto cell = board.getCell(x, y);
-                if (cell.has_value()) {
-                    std::cout << getCharForType(cell.value()) << " ";
-                } else {
-                    std::cout << "  ";
-                }
+        for (int col = 0; col < Constants::BOARD_WIDTH; ++col) {
+            if (pieceAt[row][col]) {
+                // Active piece cell
+                char c = charForType(s.activePiece->type);
+                std::cout << c << ' ';
+            } else if (s.board[row][col].has_value()) {
+                // Fixed cell
+                char c = charForType(*s.board[row][col]);
+                std::cout << c << ' ';
             } else {
                 std::cout << "  ";
             }
         }
 
-        std::cout << "\xe2\x95\x91";
+        std::cout << "\xe2\x95\x91";   // right border ║
 
-        // Side panel HUD
-        if (y == 2)  std::cout << "  Score: " << score;
-        else if (y == 4) std::cout << "  Level: " << level;
-        else if (y == 6) std::cout << "  Lines: " << lines;
-        else if (y == 9) {
-            std::cout << "  Next:";
-        } else if (y >= 10 && y <= 13) {
-            // Draw the 4-row preview grid for the next piece
-            int previewRow = y - 10;  // 0..3
-            auto shape = getPreviewShape(nextPiece);
-
-            std::cout << "  ";
-            for (int px = 0; px < 4; ++px) {
-                bool filled = false;
-                for (const auto& block : shape) {
-                    if (block.x == px && block.y == previewRow) {
-                        filled = true;
-                        break;
-                    }
+        // ── Side panel ──────────────────────────────────────────── //
+        switch (row) {
+            case 1:  printf("  Score:"); break;
+            case 2:  printf("  %-10d", s.score); break;
+            case 4:  printf("  Level:"); break;
+            case 5:  printf("  %-10d", s.level); break;
+            case 7:  printf("  Lines:"); break;
+            case 8:  printf("  %-10d", s.linesCleared); break;
+            case 10: printf("  Next:"); break;
+            case 11: case 12: case 13: case 14: {
+                // 4-row preview grid
+                int previewRow = row - 11;
+                auto shape = previewShape(s.nextPiece);
+                std::cout << "  ";
+                for (int px = 0; px < 4; ++px) {
+                    bool filled = false;
+                    for (const auto& blk : shape)
+                        if (blk.x == px && blk.y == previewRow) { filled = true; break; }
+                    if (filled)
+                        std::cout << charForType(s.nextPiece) << ' ';
+                    else
+                        std::cout << "  ";
                 }
-                std::cout << (filled ? (std::string(1, getCharForType(nextPiece)) + " ") : "  ");
+                break;
             }
+            default: break;
         }
 
-        std::cout << "\n";
+        std::cout << '\n';
     }
 
-    std::cout << "\xe2\x95\x9a\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x9d\n";
-    std::cout << "\nControls: \xe2\x86\x90 \xe2\x86\x92 \xe2\x86\x93 (move)  \xe2\x86\x91 (rotate)  Space (drop)  ESC (quit)\n";
+    // Bottom border
+    std::cout << "\xe2\x95\x9a";
+    for (int i = 0; i < Constants::BOARD_WIDTH * 2; ++i) std::cout << "\xe2\x95\x90";
+    std::cout << "\xe2\x95\x9d\n";
+    std::cout << "\nControls: "
+                 "\xe2\x86\x90\xe2\x86\x92\xe2\x86\x93 move  "
+                 "\xe2\x86\x91 rotate  "
+                 "Space drop  "
+                 "Esc pause  \n";
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Console helpers
 // ---------------------------------------------------------------------------
 
-char ConsoleRenderer::getCharForType(TetrominoType type) const {
-    switch (type) {
+void ConsoleRenderer::clearScreen() {
+    system("cls");
+}
+
+void ConsoleRenderer::setCursorPosition(int x, int y) {
+    COORD coord{ static_cast<SHORT>(x), static_cast<SHORT>(y) };
+    SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), coord);
+}
+
+// ---------------------------------------------------------------------------
+// Character / shape helpers
+// ---------------------------------------------------------------------------
+
+char ConsoleRenderer::charForType(TetrominoType t) {
+    switch (t) {
         case TetrominoType::I: return 'I';
         case TetrominoType::O: return 'O';
         case TetrominoType::T: return 'T';
@@ -228,42 +272,15 @@ char ConsoleRenderer::getCharForType(TetrominoType type) const {
     }
 }
 
-// Returns the 4 relative block positions for a type at rotation 0.
-// Mirrors the shape data in Tetromino.cpp so we don't need a full Tetromino object.
-std::array<Position, 4> ConsoleRenderer::getPreviewShape(TetrominoType type) const {
-    switch (type) {
-        case TetrominoType::I:
-            return {Position{0,1}, Position{1,1}, Position{2,1}, Position{3,1}};
-        case TetrominoType::O:
-            return {Position{1,1}, Position{2,1}, Position{1,2}, Position{2,2}};
-        case TetrominoType::T:
-            return {Position{1,0}, Position{0,1}, Position{1,1}, Position{2,1}};
-        case TetrominoType::S:
-            return {Position{1,0}, Position{2,0}, Position{0,1}, Position{1,1}};
-        case TetrominoType::Z:
-            return {Position{0,0}, Position{1,0}, Position{1,1}, Position{2,1}};
-        case TetrominoType::J:
-            return {Position{0,0}, Position{0,1}, Position{1,1}, Position{2,1}};
-        case TetrominoType::L:
-            return {Position{2,0}, Position{0,1}, Position{1,1}, Position{2,1}};
-        default:
-            return {Position{0,0}, Position{1,0}, Position{2,0}, Position{3,0}};
-    }
-}
-
-void ConsoleRenderer::setCursorPosition(int x, int y) {
-    COORD coord;
-    coord.X = static_cast<SHORT>(x);
-    coord.Y = static_cast<SHORT>(y);
-    SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), coord);
-}
-
-void ConsoleRenderer::setCursorVisible(bool visible) {
-    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
-    if (hOut == INVALID_HANDLE_VALUE) return;
-    CONSOLE_CURSOR_INFO info;
-    if (GetConsoleCursorInfo(hOut, &info)) {
-        info.bVisible = visible ? TRUE : FALSE;
-        SetConsoleCursorInfo(hOut, &info);
+std::array<Position, 4> ConsoleRenderer::previewShape(TetrominoType t) {
+    switch (t) {
+        case TetrominoType::I: return {Position{0,1},{1,1},{2,1},{3,1}};
+        case TetrominoType::O: return {Position{1,1},{2,1},{1,2},{2,2}};
+        case TetrominoType::T: return {Position{1,0},{0,1},{1,1},{2,1}};
+        case TetrominoType::S: return {Position{1,0},{2,0},{0,1},{1,1}};
+        case TetrominoType::Z: return {Position{0,0},{1,0},{1,1},{2,1}};
+        case TetrominoType::J: return {Position{0,0},{0,1},{1,1},{2,1}};
+        case TetrominoType::L: return {Position{2,0},{0,1},{1,1},{2,1}};
+        default:               return {Position{0,0},{1,0},{2,0},{3,0}};
     }
 }
