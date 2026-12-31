@@ -27,21 +27,24 @@ public:
     void present() override;
 
     // Full-frame composite render — convenience method combining board + piece + HUD.
-    // Used directly by TetrisGame (which holds ConsoleRenderer by value, not via interface).
     void render(const GameBoard& board, const Tetromino* currentPiece,
                 int score, int level, int lines, TetrominoType nextPiece);
+
+    // Set the high score shown on the menu screen.
+    void setHighScore(int hs) { cachedHighScore = hs; }
 
 private:
     HANDLE  hConsole;           // STD_OUTPUT_HANDLE
     WORD    defaultAttrib;      // Original console color attributes (restored on exit)
 
     // Cached state so individual render* calls can compose the full frame
-    const GameBoard*  cachedBoard    = nullptr;
-    const Tetromino*  cachedPiece    = nullptr;
-    int               cachedScore    = 0;
-    int               cachedLevel    = 1;
-    int               cachedLines    = 0;
-    TetrominoType     cachedNext     = TetrominoType::I;
+    const GameBoard*  cachedBoard      = nullptr;
+    const Tetromino*  cachedPiece      = nullptr;
+    int               cachedScore      = 0;
+    int               cachedLevel      = 1;
+    int               cachedLines      = 0;
+    TetrominoType     cachedNext       = TetrominoType::I;
+    int               cachedHighScore  = 0;
 
     // Cursor helpers
     void setCursorPosition(int x, int y);

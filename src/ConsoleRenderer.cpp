@@ -52,9 +52,12 @@ void ConsoleRenderer::renderScore(const ScoreSystem& score) {
 void ConsoleRenderer::renderNextPiece(TetrominoType type) {
     cachedNext = type;
 
-    // If we have all the data needed, draw the full frame now.
+    // renderNextPiece is always the last render* call per frame.
+    // Compose the full frame now that all cached state is available.
     if (cachedBoard) {
         render(*cachedBoard, cachedPiece, cachedScore, cachedLevel, cachedLines, cachedNext);
+        // Reset piece cache so a missing piece next frame is not stale.
+        cachedPiece = nullptr;
     }
 }
 
@@ -118,15 +121,21 @@ void ConsoleRenderer::renderGameOverOverlay(int finalScore, int highScore) {
 }
 
 void ConsoleRenderer::renderMenu() {
-    clear();
+    // Menu is a static one-time draw; TetrisGame calls clear() before this.
     std::cout << "\n\n";
-    std::cout << "  +===================+\n";
-    std::cout << "  |     B L I X       |\n";
-    std::cout << "  |   (Tetris Clone)  |\n";
-    std::cout << "  +===================+\n\n";
-    std::cout << "  [P] Play\n";
-    std::cout << "  [Q] Quit\n\n";
-    std::cout << "  Enter choice: ";
+    std::cout << "  \xe2\x95\x94\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x97\n";
+    std::cout << "  \xe2\x95\x91      B L I X          \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x91   (Tetris Clone)      \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x91                       \xe2\x95\x91\n";
+
+    char hsLine[48];
+    snprintf(hsLine, sizeof(hsLine), "  \xe2\x95\x91  Best: %-14d\xe2\x95\x91", cachedHighScore);
+    std::cout << hsLine << "\n";
+
+    std::cout << "  \xe2\x95\x91                       \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x91  Enter / Space: Play  \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x91  Escape:        Quit  \xe2\x95\x91\n";
+    std::cout << "  \xe2\x95\x9a\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x9d\n";
 }
 
 // ---------------------------------------------------------------------------

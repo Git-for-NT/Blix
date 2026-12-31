@@ -1,7 +1,7 @@
 #pragma once
 #include "GameBoard.h"
 #include "TetrominoManager.h"
-#include "ConsoleRenderer.h"
+#include "IRenderer.h"
 #include "ScoreSystem.h"
 #include "IInputHandler.h"
 #include "IConfigManager.h"
@@ -16,8 +16,10 @@ enum class GameState {
 
 class TetrisGame {
 public:
-    // inputHandler and configManager must outlive TetrisGame (owned by TetrisApplication).
-    explicit TetrisGame(IInputHandler& inputHandler, IConfigManager& configManager);
+    // All three dependencies must outlive TetrisGame (owned by TetrisApplication).
+    explicit TetrisGame(IInputHandler& inputHandler,
+                        IConfigManager& configManager,
+                        IRenderer& renderer);
 
     void run();
 
@@ -32,43 +34,35 @@ private:
     // ------------------------------------------------------------------ //
     //  Components
     // ------------------------------------------------------------------ //
-    GameBoard board;
+    GameBoard        board;
     TetrominoManager pieceManager;
-    ConsoleRenderer renderer;
-    ScoreSystem scoreSystem;
+    IRenderer&       renderer;    // injected; owned by TetrisApplication
+    ScoreSystem      scoreSystem;
 
     // ------------------------------------------------------------------ //
     //  State machine
     // ------------------------------------------------------------------ //
     GameState state;
 
-    // Transition to a new state, resetting any state-specific variables
     void transitionTo(GameState newState);
-
-    // ------------------------------------------------------------------ //
-    //  Scoring / progression  (now delegated to ScoreSystem)
-    // ------------------------------------------------------------------ //
-    // (score, level, linesCleared are accessed via scoreSystem)
 
     // ------------------------------------------------------------------ //
     //  Drop timing
     // ------------------------------------------------------------------ //
-    std::chrono::milliseconds dropInterval;
-    std::chrono::steady_clock::time_point lastDropTime;
+    std::chrono::milliseconds              dropInterval;
+    std::chrono::steady_clock::time_point  lastDropTime;
 
     // ------------------------------------------------------------------ //
-    //  Game-loop phases  (update / render separation)
+    //  Game-loop phases
     // ------------------------------------------------------------------ //
     void update();
     void render();
 
-    // State-specific update helpers
     void updateMenu();
     void updatePlaying();
     void updatePaused();
     void updateGameOver();
 
-    // State-specific render helpers
     void renderMenu();
     void renderPlaying();
     void renderPaused();
@@ -77,9 +71,9 @@ private:
     // ------------------------------------------------------------------ //
     //  Piece lifecycle
     // ------------------------------------------------------------------ //
-    void spawnPiece();   // Spawn next piece; triggers GameOver on collision
-    void dropPiece();    // Attempt automatic drop; lock on failure
-    void lockPiece();    // Fix piece, clear lines, spawn next
+    void spawnPiece();
+    void dropPiece();
+    void lockPiece();
 
     // ------------------------------------------------------------------ //
     //  Scoring helpers
@@ -91,20 +85,18 @@ private:
     // ------------------------------------------------------------------ //
     //  Input
     // ------------------------------------------------------------------ //
-    IInputHandler&  input;    // injected; owned by TetrisApplication
-    IConfigManager& config;   // injected; owned by TetrisApplication
+    IInputHandler&  input;
+    IConfigManager& config;
 
     void handlePlayingInput();
 
     // ------------------------------------------------------------------ //
     //  High score
     // ------------------------------------------------------------------ //
-    int highScore;   // loaded from config on construction, updated on game over
-
+    int  highScore;
     void checkAndSaveHighScore();
 
-    // Track whether the last render cleared the screen (avoid redundant cls).
-    // Set to true by transitionTo(); cleared after the one-time static draw.
+    // Avoid redundant static-screen redraws
     GameState lastRenderedState;
-    bool      needsStaticRedraw;  // true whenever a state transition just occurred
+    bool      needsStaticRedraw;
 };

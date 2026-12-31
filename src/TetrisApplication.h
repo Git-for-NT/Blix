@@ -1,46 +1,40 @@
 #pragma once
 #include <windows.h>
+#include <memory>
 #include <string>
 
-// Forward declaration – TetrisApplication owns a TetrisGame instance
+// Forward declarations
 class TetrisGame;
+class IRenderer;
 
-// TetrisApplication wraps all Windows console setup and teardown,
-// then delegates to TetrisGame for the game loop.
-//
-// Responsibilities:
-//   - Set the console window title
-//   - Resize the console screen buffer and window to a suitable size
-//   - Hide the blinking cursor for cleaner rendering
-//   - Register a Ctrl+C / Ctrl+Break / window-close handler so the
-//     process saves state (high score) before exiting unexpectedly
-//   - Automatically pause gameplay when the console window loses focus
-//   - Instantiate TetrisGame and call run()
-//
-// Requirements addressed: 9.1, 9.2, 9.3, 9.4
+// TetrisApplication wraps all startup setup:
+//   - Asks the player which renderer to use (text or graphical)
+//   - Configures the console (title, size, cursor, Ctrl+C handler)
+//   - Builds the input stack and config manager
+//   - Constructs the chosen IRenderer and TetrisGame, then runs the loop
 class TetrisApplication {
 public:
     TetrisApplication();
     ~TetrisApplication();
 
-    // Perform all console setup then start the game loop.
     void run();
 
 private:
-    // Console configuration helpers
+    // Renderer selection (console prompt before any game window opens)
+    enum class RendererChoice { Console, Gdi };
+    RendererChoice promptRendererChoice();
+
+    // Console configuration helpers (used only for console renderer path)
     void setupConsole();
     void setWindowTitle(const std::wstring& title);
     void setConsoleBufferAndWindowSize(SHORT bufferWidth, SHORT bufferHeight);
     void hideCursor();
 
-    // Ctrl+C / Ctrl+Break / CLOSE handler (Req 9.3)
-    // Registered with SetConsoleCtrlHandler; called on the signal thread.
+    // Ctrl+C / Ctrl+Break / CLOSE handler
     static BOOL WINAPI consoleCtrlHandler(DWORD ctrlType);
-
-    // Tracks whether the game has been initialised so the ctrl handler can
-    // safely invoke a save even if TetrisApplication::run() is mid-flight.
     static TetrisApplication* s_instance;
 
-    // Owned game instance – created inside run() after console setup.
-    TetrisGame* game;
+    // Owned objects — created inside run()
+    std::unique_ptr<IRenderer>  renderer;
+    TetrisGame*                 game;
 };

@@ -28,6 +28,10 @@ public:
     // Main menu screen
     virtual void renderMenu() = 0;
 
+    // Update the high score value shown on the menu and game-over screens.
+    // Call this whenever the high score changes (on construction and after game over).
+    virtual void setHighScore(int highScore) = 0;
+
     // Clear the screen / back-buffer before drawing a new frame
     virtual void clear() = 0;
 

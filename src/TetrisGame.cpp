@@ -1,15 +1,18 @@
 #include "TetrisGame.h"
+#include <windows.h>
 #include <thread>
 #include <algorithm>
-#include <iostream>
 
 // ---------------------------------------------------------------------------
 // Construction
 // ---------------------------------------------------------------------------
 
-TetrisGame::TetrisGame(IInputHandler& inputHandler, IConfigManager& configManager)
+TetrisGame::TetrisGame(IInputHandler&  inputHandler,
+                       IConfigManager& configManager,
+                       IRenderer&      renderer)
     : input(inputHandler)
     , config(configManager)
+    , renderer(renderer)
     , highScore(configManager.loadHighScore())
     , state(GameState::Menu)
     , dropInterval(std::chrono::milliseconds(Constants::INITIAL_DROP_SPEED_MS))
@@ -17,6 +20,7 @@ TetrisGame::TetrisGame(IInputHandler& inputHandler, IConfigManager& configManage
     , lastRenderedState(GameState::Menu)
     , needsStaticRedraw(true)
 {
+    renderer.setHighScore(highScore);
 }
 
 // ---------------------------------------------------------------------------
@@ -24,17 +28,11 @@ TetrisGame::TetrisGame(IInputHandler& inputHandler, IConfigManager& configManage
 // ---------------------------------------------------------------------------
 
 void TetrisGame::run() {
-    // Force an initial render of the menu
     renderer.clear();
 
     while (true) {
-        // ── Update phase ──────────────────────────────────────────────── //
         update();
-
-        // ── Render phase ──────────────────────────────────────────────── //
         render();
-
-        // ── Frame timing ─────────────────────────────────────────────── //
         std::this_thread::sleep_for(
             std::chrono::milliseconds(Constants::FRAME_TIME_MS));
     }
@@ -49,7 +47,6 @@ void TetrisGame::transitionTo(GameState newState) {
 
     switch (newState) {
         case GameState::Menu:
-            // Reset all game data when returning to menu
             scoreSystem.reset();
             dropInterval = std::chrono::milliseconds(Constants::INITIAL_DROP_SPEED_MS);
             board.clear();
@@ -57,36 +54,31 @@ void TetrisGame::transitionTo(GameState newState) {
 
         case GameState::Playing:
             if (state == GameState::Menu) {
-                // Fresh game start: reset everything and spawn first piece
                 scoreSystem.reset();
                 dropInterval = std::chrono::milliseconds(Constants::INITIAL_DROP_SPEED_MS);
                 board.clear();
                 spawnPiece();
             }
-            // Resume from Paused: no reset needed
             lastDropTime = std::chrono::steady_clock::now();
             break;
 
         case GameState::Paused:
-            // No special setup needed for pause
             break;
 
         case GameState::GameOver:
-            // Check and persist high score before showing game over screen
             checkAndSaveHighScore();
             break;
     }
 
     state = newState;
 
-    // Screen needs to be redrawn on every state change
     renderer.clear();
-    lastRenderedState  = newState;
-    needsStaticRedraw  = true;
+    lastRenderedState = newState;
+    needsStaticRedraw = true;
 }
 
 // ---------------------------------------------------------------------------
-// Update  (dispatches to per-state helpers)
+// Update
 // ---------------------------------------------------------------------------
 
 void TetrisGame::update() {
@@ -109,14 +101,11 @@ void TetrisGame::updateMenu() {
 }
 
 void TetrisGame::updatePlaying() {
-    // ── Input ──
     input.update();
     handlePlayingInput();
 
-    // We may have transitioned away during input (e.g., ESC -> pause)
     if (state != GameState::Playing) return;
 
-    // ── Automatic drop ──
     auto now     = std::chrono::steady_clock::now();
     auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastDropTime);
 
@@ -138,7 +127,6 @@ void TetrisGame::updateGameOver() {
     input.update();
 
     if (input.wasJustConfirmPressed() || input.wasJustHardDropPressed()) {
-        // Enter or Space — return to menu
         transitionTo(GameState::Menu);
     } else if (input.wasJustQuitPressed()) {
         ExitProcess(0);
@@ -146,7 +134,7 @@ void TetrisGame::updateGameOver() {
 }
 
 // ---------------------------------------------------------------------------
-// Render  (dispatches to per-state helpers)
+// Render
 // ---------------------------------------------------------------------------
 
 void TetrisGame::render() {
@@ -162,20 +150,8 @@ void TetrisGame::renderMenu() {
     if (!needsStaticRedraw) return;
     needsStaticRedraw = false;
 
-    std::cout << "\n\n";
-    std::cout << "  \xe2\x95\x94\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x97\n";
-    std::cout << "  \xe2\x95\x91      B L I X          \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x91   (Tetris Clone)      \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x91                       \xe2\x95\x91\n";
-
-    char hsLine[48];
-    snprintf(hsLine, sizeof(hsLine), "  \xe2\x95\x91  Best: %-14d\xe2\x95\x91", highScore);
-    std::cout << hsLine << "\n";
-
-    std::cout << "  \xe2\x95\x91                       \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x91  Enter / Space: Play  \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x91  Escape:        Quit  \xe2\x95\x91\n";
-    std::cout << "  \xe2\x95\x9a\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x90\xe2\x95\x9d\n";
+    renderer.renderMenu();
+    renderer.present();
 }
 
 void TetrisGame::renderPlaying() {
@@ -183,12 +159,16 @@ void TetrisGame::renderPlaying() {
                            ? &pieceManager.getCurrentPiece()
                            : nullptr;
 
-    renderer.render(board, piece, scoreSystem.getScore(), scoreSystem.getLevel(),
-                    scoreSystem.getLinesCleared(), pieceManager.getNextPieceType());
+    renderer.renderBoard(board);
+    if (piece) renderer.renderTetromino(*piece);
+    renderer.renderScore(scoreSystem);
+    renderer.renderNextPiece(pieceManager.getNextPieceType());
+    renderer.present();
 }
 
 void TetrisGame::renderPaused() {
     renderer.renderPauseOverlay();
+    renderer.present();
 }
 
 void TetrisGame::renderGameOver() {
@@ -196,6 +176,7 @@ void TetrisGame::renderGameOver() {
     needsStaticRedraw = false;
 
     renderer.renderGameOverOverlay(scoreSystem.getScore(), highScore);
+    renderer.present();
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +188,7 @@ void TetrisGame::checkAndSaveHighScore() {
     if (current > highScore) {
         highScore = current;
         config.saveHighScore(highScore);
+        renderer.setHighScore(highScore);
     }
 }
 
@@ -217,7 +199,6 @@ void TetrisGame::checkAndSaveHighScore() {
 void TetrisGame::spawnPiece() {
     pieceManager.spawnNewPiece();
 
-    // If the spawn position is already occupied the game is over
     if (!board.isValidPosition(pieceManager.getCurrentPiece())) {
         transitionTo(GameState::GameOver);
     }
@@ -232,11 +213,11 @@ void TetrisGame::dropPiece() {
 void TetrisGame::lockPiece() {
     board.fixTetromino(pieceManager.getCurrentPiece());
     clearLines();
-    spawnPiece();  // spawnPiece handles game-over detection
+    spawnPiece();
 }
 
 // ---------------------------------------------------------------------------
-// Scoring / level helpers  (delegated to ScoreSystem)
+// Scoring helpers
 // ---------------------------------------------------------------------------
 
 void TetrisGame::clearLines() {
@@ -244,11 +225,7 @@ void TetrisGame::clearLines() {
     if (filledRows.empty()) return;
 
     int numLines = board.clearRows(filledRows);
-
-    // Delegate scoring and level progression to ScoreSystem
     scoreSystem.addLines(numLines);
-
-    // Sync the drop interval with the (possibly updated) level
     updateDropSpeed();
 }
 
@@ -265,35 +242,21 @@ int TetrisGame::getDropSpeed() const {
 // ---------------------------------------------------------------------------
 
 void TetrisGame::handlePlayingInput() {
-    // Pause (ESC or P via wasJustPausePressed)
     if (input.wasJustPausePressed()) {
         transitionTo(GameState::Paused);
         return;
     }
 
-    // Left
-    if (input.wasJustLeftPressed()) {
-        pieceManager.moveLeft(board);
-    }
+    if (input.wasJustLeftPressed())   pieceManager.moveLeft(board);
+    if (input.wasJustRightPressed())  pieceManager.moveRight(board);
 
-    // Right
-    if (input.wasJustRightPressed()) {
-        pieceManager.moveRight(board);
-    }
-
-    // Down (soft drop – held key is fine)
     if (input.isDownPressed()) {
-        if (pieceManager.moveDown(board)) {
+        if (pieceManager.moveDown(board))
             scoreSystem.addBonus(1);
-        }
     }
 
-    // Rotate
-    if (input.wasJustRotatePressed()) {
-        pieceManager.rotate(board);
-    }
+    if (input.wasJustRotatePressed())  pieceManager.rotate(board);
 
-    // Hard drop
     if (input.wasJustHardDropPressed()) {
         int rows = pieceManager.hardDrop(board);
         scoreSystem.addBonus(rows * 2);
